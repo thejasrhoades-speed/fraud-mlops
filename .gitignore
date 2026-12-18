@@ -4,3 +4,4 @@ mlruns/
 data/*.csv
 models/
 .DS_Store
+mlflow.db
