@@ -54,6 +54,16 @@ The selected model's test-set confusion matrix works out to 87 frauds caught, 11
 
 With a 100:1 cost ratio, a transaction is worth flagging whenever its fraud probability exceeds roughly 1/101, about 1%. The tuned threshold of 0.02 is in that range. The result is high recall (89%) at modest precision (59%): the model accepts more false alarms in exchange for catching most fraud. If your real costs differ, change `COST_FN` and `COST_FP` in `src/train.py` and retrain; the threshold follows.
 
+## Screenshots
+
+**MLflow experiment tracking** (4 runs, only `scale_pos_weight` changes)
+
+![MLflow runs](docs/images/mlflow-runs.png)
+
+**FastAPI prediction service** (`POST /predict` returning a fraud probability and decision)
+
+![API docs](docs/images/api-docs.png)
+
 ## Project structure
 
 ```
