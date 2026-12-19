@@ -2,9 +2,19 @@
 
 [![CI](https://github.com/thejasrhoades-speed/fraud-mlops/actions/workflows/ci.yml/badge.svg)](https://github.com/thejasrhoades-speed/fraud-mlops/actions/workflows/ci.yml)
 
-An end-to-end credit card fraud detection project: a cost-tuned XGBoost model, experiment tracking with MLflow, dataset versioning with DVC, a FastAPI prediction service, a Docker image, CI on GitHub Actions, and data drift monitoring with Evidently.
+An end-to-end credit card fraud detection project: a cost-tuned XGBoost model, experiment tracking with MLflow, dataset versioning with DVC, a FastAPI prediction service, a Docker image, and CI on GitHub Actions.
 
 ## Architecture
+
+```mermaid
+flowchart LR
+    A[creditcard.csv<br/>versioned with DVC] --> B[src/train.py<br/>XGBoost + threshold tuning]
+    B --> C[(MLflow<br/>params, metrics, models)]
+    B --> D[models/model.joblib<br/>model + threshold]
+    D --> E[FastAPI<br/>/health, /predict]
+    E --> F[Docker image]
+    G[GitHub Actions CI<br/>pytest on a stand-in model] -.tests.-> E
+```
 
 | Stage | Tool | Where |
 |---|---|---|
@@ -14,7 +24,6 @@ An end-to-end credit card fraud detection project: a cost-tuned XGBoost model, e
 | Serving | FastAPI + Uvicorn | `app/main.py` |
 | Packaging | Docker | `Dockerfile` |
 | Tests and CI | pytest, GitHub Actions | `tests/`, `.github/workflows/ci.yml` |
-| Drift monitoring | Evidently, SciPy | `src/monitor.py` |
 
 ## Dataset
 
@@ -22,13 +31,13 @@ The [Kaggle credit card fraud dataset](https://www.kaggle.com/datasets/mlg-ulb/c
 
 ## Results
 
-Fraud is rare and a missed fraud costs far more than a false alarm, so the model is judged on business cost, not accuracy. I assume a 100:1 cost ratio (a missed fraud costs 100, a false alarm costs 1). For each run, the decision threshold is chosen on the validation set to minimise that cost, then evaluated once on the untouched test set.
+Fraud is rare and a missed fraud costs far more than a false alarm, so the model is judged on business cost, not accuracy. I assume a **100:1 cost ratio** (a missed fraud costs 100, a false alarm costs 1). For each run, the decision threshold is chosen on the validation set to minimise that cost, then evaluated once on the untouched test set.
 
 All runs use `max_depth=5`, `learning_rate=0.05`, up to 500 trees with early stopping on PR-AUC. Only `scale_pos_weight` (spw) changes.
 
 | Run | spw | Threshold | Precision | Recall | PR-AUC | ROC-AUC | Test cost |
 |---|---|---|---|---|---|---|---|
-| **Selected** | 1 | 0.02 | 0.588 | 0.888 | 0.877 | 0.977 | **1161** |
+| **Selected** | **1** | **0.02** | **0.588** | **0.888** | **0.877** | 0.977 | **1161** |
 | | 10 | 0.01 | 0.383 | 0.888 | 0.875 | 0.977 | 1240 |
 | | 25 | 0.13 | 0.268 | 0.867 | 0.697 | 0.966 | 1532 |
 | | 578 (class ratio) | 0.39 | 0.101 | 0.898 | 0.688 | 0.977 | 1782 |
@@ -37,11 +46,11 @@ The selected model's test-set confusion matrix works out to 87 frauds caught, 11
 
 **Takeaways**
 
-- Heavy class weighting (the usual neg/pos ratio of about 578) gave the worst result. It distorts the probabilities, so the model needed a much higher threshold and still produced the most false alarms. Leaving `scale_pos_weight=1` and tuning the threshold instead gave the lowest cost.
+- Heavy class weighting (the usual `neg/pos` ratio of about 578) gave the worst result. It distorts the probabilities, so the model needed a much higher threshold and still produced the most false alarms. Leaving `scale_pos_weight=1` and tuning the threshold instead gave the lowest cost.
 - ROC-AUC barely differs between runs (0.966 to 0.977), which is why it is a poor metric for this problem. PR-AUC and cost separate the runs clearly.
 - The test set has only 98 fraud cases, so one more or fewer catch moves recall by about one point. Treat these numbers as indicative, not exact.
 
-**Why the threshold is 0.02**
+### Why the threshold is 0.02
 
 With a 100:1 cost ratio, a transaction is worth flagging whenever its fraud probability exceeds roughly 1/101, about 1%. The tuned threshold of 0.02 is in that range. The result is high recall (89%) at modest precision (59%): the model accepts more false alarms in exchange for catching most fraud. If your real costs differ, change `COST_FN` and `COST_FP` in `src/train.py` and retrain; the threshold follows.
 
@@ -63,15 +72,7 @@ With a 100:1 cost ratio, a transaction is worth flagging whenever its fraud prob
 
 Evidently only labels the whole dataset as drifted when more than half of the columns drift, so 5 of 29 columns (17%) does not trip that dataset-level flag.
 
-```bash
-python -m src.monitor   # writes reports/drift_baseline.html and reports/drift_shifted.html
-```
-
-This needs `data/creditcard.csv` and `pandas<3` (pinned in `requirements.txt`), because Evidently 0.7 does not import with pandas 3.
-
 ## Run with Docker
-
-`models/` is not in Git, so train first (`python -m src.train --spw 1`), then build:
 
 ```bash
 docker build -t fraud-api .
@@ -95,15 +96,13 @@ Example response: `{"fraud_probability": 4.9e-05, "is_fraud": false, "threshold"
 ## Project structure
 
 ```
-app/main.py                FastAPI service (loads models/model.joblib)
-src/train.py               Training, threshold tuning, MLflow logging
-src/monitor.py             Evidently drift reports (baseline vs shifted batch)
+app/main.py            FastAPI service (loads models/model.joblib)
+src/train.py           Training, threshold tuning, MLflow logging
 scripts/make_ci_model.py   Builds a tiny stand-in model for CI
-tests/test_api.py          API tests (no dataset or real model needed)
+tests/test_api.py      API tests (no dataset or real model needed)
 data/creditcard.csv.dvc    DVC pointer to the dataset
-docs/images/               Screenshots used in this README
-Dockerfile                 Serving image
-requirements-serve.txt     Pinned serving dependencies
+Dockerfile             Serving image
+requirements-serve.txt Pinned serving dependencies
 .github/workflows/ci.yml   CI pipeline
 ```
 
@@ -153,7 +152,18 @@ Open http://127.0.0.1:8000/docs for the interactive docs.
 {"fraud_probability": 0.984, "is_fraud": true, "threshold": 0.02}
 ```
 
-A missing feature returns an error naming the missing features.
+A missing feature returns HTTP 422.
+
+### Docker
+
+`models/` is not in Git, so train first, then build:
+
+```bash
+docker build -t fraud-api .
+docker run -p 8001:8000 fraud-api
+```
+
+The API is then at http://127.0.0.1:8001/docs.
 
 ### Tests
 
@@ -172,11 +182,5 @@ On every push and pull request, GitHub Actions installs the serving dependencies
 - Costs (100:1) are assumed, not measured from a real business.
 - The test set contains only 98 fraud cases, so metrics have wide uncertainty.
 - `Time` is seconds since the first transaction in the dataset, which would not be a meaningful feature in production.
-- The drift scenario is simulated, not real production data.
-
-Next steps:
-
-- Trigger retraining automatically when more than 20% of features drift (run `src/monitor.py` on a schedule).
-- Version models with `dvc add models/model.joblib` or the MLflow Model Registry, and have the API load the production version.
-- Use real batches from production logs, and account for fraud labels arriving days or weeks late.
-- Push the Docker image to a registry from CI.
+- Model files are not versioned yet; next step is `dvc add models/model.joblib` or a registry.
+- Add drift monitoring (for example Evidently) and automated retraining.
