@@ -72,6 +72,27 @@ With a 100:1 cost ratio, a transaction is worth flagging whenever its fraud prob
 
 Evidently only labels the whole dataset as drifted when more than half of the columns drift, so 5 of 29 columns (17%) does not trip that dataset-level flag.
 
+## Run with Docker
+
+```bash
+docker build -t fraud-api .
+docker run -p 8000:8000 fraud-api
+```
+
+Then open http://localhost:8000/docs, or send a request (the model expects `Time`, `V1` to `V28` and `Amount`):
+
+```bash
+python - << 'EOF' | curl -s -X POST localhost:8000/predict -H "Content-Type: application/json" -d @-
+import json
+feats = {f"V{i}": 0.0 for i in range(1, 29)}
+feats["Time"] = 0.0
+feats["Amount"] = 100.0
+print(json.dumps({"features": feats}))
+EOF
+```
+
+Example response: `{"fraud_probability": 4.9e-05, "is_fraud": false, "threshold": 0.02}`
+
 ## Project structure
 
 ```
