@@ -64,6 +64,14 @@ With a 100:1 cost ratio, a transaction is worth flagging whenever its fraud prob
 
 ![API docs](docs/images/api-docs.png)
 
+## Drift monitoring
+
+`src/monitor.py` uses Evidently to compare a reference sample against new batches. A clean batch shows only chance-level drift (1 of 29 columns by KS test), while a simulated shift (Amount x3, V4/V10/V14/V17 moved) is flagged on exactly those five columns, which Evidently's per-column report ranks by drift score.
+
+![Drift report](docs/images/drift-report.png)
+
+Evidently only labels the whole dataset as drifted when more than half of the columns drift, so 5 of 29 columns (17%) does not trip that dataset-level flag.
+
 ## Project structure
 
 ```
